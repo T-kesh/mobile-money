@@ -157,6 +157,38 @@ export class MerchantWebhookService {
       }),
     );
   }
+
+  async retryWebhook(logId: string, userId: string): Promise<WebhookDeliveryLog> {
+    const log = await model.findDeliveryLogById(logId);
+    if (!log) {
+      throw new Error("Webhook delivery log not found");
+    }
+
+    const webhook = await model.findById(log.webhookId, userId);
+    if (!webhook) {
+      throw new Error("Webhook not found or unauthorized");
+    }
+
+    const result = await deliver(webhook.url, webhook.secret, log.payload, this.fetchImpl);
+
+    const newLog = await model.insertDeliveryLog({
+      webhookId: webhook.id,
+      eventType: log.eventType,
+      payload: log.payload,
+      status: result.status,
+      httpStatus: result.httpStatus,
+      responseBody: result.responseBody,
+      errorMessage: result.errorMessage,
+      durationMs: result.durationMs,
+      isTest: log.isTest,
+    });
+
+    if (result.status === "delivered") {
+      await WebhookCacheInvalidation.invalidateOnWebhookRecovery(userId, webhook.id);
+    }
+
+    return newLog;
+  }
 }
 
 export const merchantWebhookService = new MerchantWebhookService();

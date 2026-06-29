@@ -10,3 +10,5 @@ export const developerDashboardRoutes = Router();
  * @access  Private
  */
 developerDashboardRoutes.get("/dashboard", requireAuth, DeveloperDashboardController.getDashboard);
+developerDashboardRoutes.get("/webhooks/deliveries", requireAuth, DeveloperDashboardController.getWebhookDeliveries);
+developerDashboardRoutes.post("/webhooks/deliveries/:logId/retry", requireAuth, DeveloperDashboardController.retryWebhookDelivery);

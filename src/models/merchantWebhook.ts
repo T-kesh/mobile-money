@@ -221,4 +221,12 @@ export class MerchantWebhookModel {
       total: parseInt(countRes.rows[0].count, 10),
     };
   }
+
+  async findDeliveryLogById(id: string): Promise<WebhookDeliveryLog | null> {
+    const res = await queryRead(
+      "SELECT * FROM webhook_delivery_logs WHERE id = $1",
+      [id],
+    );
+    return res.rows[0] ? mapLogRow(res.rows[0]) : null;
+  }
 }

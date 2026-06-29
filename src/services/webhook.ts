@@ -4,6 +4,7 @@ import { gzip } from "zlib";
 import { promisify } from "util";
 import { Transaction, WebhookDeliveryUpdate } from "../models/transaction";
 import { enqueueWebhookRetry } from "../queue/webhookRetryQueue";
+import { MerchantWebhookModel } from "../models/merchantWebhook";
 
 const gzipAsync = promisify(gzip);
 
@@ -279,12 +280,17 @@ export class WebhookService {
     const signature = this.signPayload(rawPayload);
     const { body, extraHeaders } = await prepareBody(rawPayload, this.compress);
 
+    const merchantWebhookModel = new MerchantWebhookModel();
+    const webhooks = transaction.userId ? await merchantWebhookModel.findByUserId(transaction.userId) : [];
+
     let lastError: string | null = null;
     let lastStatusCode: number | undefined;
     let lastAttemptAt: Date | null = null;
 
     for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
+      const start = Date.now();
       lastAttemptAt = this.now();
+      let responseText = "";
       try {
         const response = await this.fetchImpl(this.webhookUrl, {
           method: "POST",
@@ -296,8 +302,26 @@ export class WebhookService {
           body: body as any,
         });
         lastStatusCode = response.status;
+        responseText = await response.text().catch(() => "");
         if (!response.ok)
           throw new Error(`Webhook responded with HTTP ${response.status}`);
+        
+        const durationMs = Date.now() - start;
+        for (const webhook of webhooks) {
+          if (webhook.isActive && webhook.events.includes(event)) {
+            await merchantWebhookModel.insertDeliveryLog({
+              webhookId: webhook.id,
+              eventType: event,
+              payload: payload as any,
+              status: "delivered",
+              httpStatus: lastStatusCode,
+              responseBody: responseText || undefined,
+              durationMs,
+              isTest: false,
+            });
+          }
+        }
+
         this.logger.log(
           `[webhook] delivered event=${event} transactionId=${payload.data.id} attempt=${attempt} compressed=${this.compress}`,
         );
@@ -310,8 +334,26 @@ export class WebhookService {
           lastError: null,
         };
       } catch (error) {
+        const durationMs = Date.now() - start;
         lastError =
           error instanceof Error ? error.message : "Unknown webhook error";
+        
+        for (const webhook of webhooks) {
+          if (webhook.isActive && webhook.events.includes(event)) {
+            await merchantWebhookModel.insertDeliveryLog({
+              webhookId: webhook.id,
+              eventType: event,
+              payload: payload as any,
+              status: "failed",
+              httpStatus: lastStatusCode,
+              responseBody: responseText || undefined,
+              errorMessage: lastError,
+              durationMs,
+              isTest: false,
+            });
+          }
+        }
+
         this.logger.warn(
           `[webhook] delivery failed event=${event} transactionId=${payload.data.id} attempt=${attempt}/${this.maxAttempts}: ${lastError}`,
         );
@@ -370,12 +412,17 @@ export class WebhookService {
     const signature = this.signPayload(rawPayload);
     const { body, extraHeaders } = await prepareBody(rawPayload, this.compress);
 
+    const merchantWebhookModel = new MerchantWebhookModel();
+    const webhooks = transaction.userId ? await merchantWebhookModel.findByUserId(transaction.userId) : [];
+
     let lastError: string | null = null;
     let lastStatusCode: number | undefined;
     let lastAttemptAt: Date | null = null;
 
     for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
+      const start = Date.now();
       lastAttemptAt = this.now();
+      let responseText = "";
       try {
         const response = await this.fetchImpl(this.webhookUrl, {
           method: "POST",
@@ -387,8 +434,26 @@ export class WebhookService {
           body: body as any,
         });
         lastStatusCode = response.status;
+        responseText = await response.text().catch(() => "");
         if (!response.ok)
           throw new Error(`Webhook responded with HTTP ${response.status}`);
+        
+        const durationMs = Date.now() - start;
+        for (const webhook of webhooks) {
+          if (webhook.isActive && webhook.events.includes(event)) {
+            await merchantWebhookModel.insertDeliveryLog({
+              webhookId: webhook.id,
+              eventType: event,
+              payload: payload as any,
+              status: "delivered",
+              httpStatus: lastStatusCode,
+              responseBody: responseText || undefined,
+              durationMs,
+              isTest: false,
+            });
+          }
+        }
+
         this.logger.log(
           `[webhook] delivered flat event=${event} transactionId=${payload.transaction_id} attempt=${attempt} compressed=${this.compress}`,
         );
@@ -401,8 +466,26 @@ export class WebhookService {
           lastError: null,
         };
       } catch (error) {
+        const durationMs = Date.now() - start;
         lastError =
           error instanceof Error ? error.message : "Unknown webhook error";
+        
+        for (const webhook of webhooks) {
+          if (webhook.isActive && webhook.events.includes(event)) {
+            await merchantWebhookModel.insertDeliveryLog({
+              webhookId: webhook.id,
+              eventType: event,
+              payload: payload as any,
+              status: "failed",
+              httpStatus: lastStatusCode,
+              responseBody: responseText || undefined,
+              errorMessage: lastError,
+              durationMs,
+              isTest: false,
+            });
+          }
+        }
+
         this.logger.warn(
           `[webhook] delivery failed flat event=${event} transactionId=${payload.transaction_id} attempt=${attempt}/${this.maxAttempts}: ${lastError}`,
         );

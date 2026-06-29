@@ -1,5 +1,6 @@
 import { redisClient } from "../config/redis";
 import { RATE_LIMIT_CONFIG } from "../middleware/rateLimit";
+import { queryRead } from "../config/database";
 
 export interface EndpointUsage {
   endpoint: string;
@@ -62,6 +63,42 @@ export class DeveloperDashboardService {
       totalRequests,
       endpoints,
       generatedAt: new Date().toISOString(),
+    };
+  }
+
+  async getWebhookLogsForPartner(
+    partnerId: string,
+    limit = 50,
+    offset = 0,
+  ): Promise<{ logs: any[]; total: number }> {
+    const logsRes = await queryRead(
+      `SELECT l.id, l.webhook_id AS "webhookId", l.event_type AS "eventType",
+              l.payload, l.status, l.http_status AS "httpStatus",
+              l.response_body AS "responseBody", l.error_message AS "errorMessage",
+              l.duration_ms AS "durationMs", l.is_test AS "isTest",
+              l.created_at AS "createdAt", w.url AS "webhookUrl"
+       FROM webhook_delivery_logs l
+       JOIN merchant_webhooks w ON l.webhook_id = w.id
+       WHERE w.user_id = $1
+       ORDER BY l.created_at DESC
+       LIMIT $2 OFFSET $3`,
+      [partnerId, limit, offset],
+    );
+
+    const countRes = await queryRead(
+      `SELECT COUNT(*)
+       FROM webhook_delivery_logs l
+       JOIN merchant_webhooks w ON l.webhook_id = w.id
+       WHERE w.user_id = $1`,
+      [partnerId],
+    );
+
+    return {
+      logs: logsRes.rows.map((row) => ({
+        ...row,
+        createdAt: new Date(row.createdAt),
+      })),
+      total: parseInt(countRes.rows[0].count, 10),
     };
   }
 }
